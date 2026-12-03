@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         사이트에 F 로 전체화면 기능 추가
 // @namespace    http://tampermonkey.net/
-// @version      3.0
+// @version      3.1
 // @description  지정된 사이트에서 F키 브라우저 표준 전체화면 및 화살표 키 포커스 복구
 // @author       jkakk
 // @match        http://*/*
@@ -11,6 +11,7 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @noframes
 // @run-at       document-start
 // ==/UserScript==
 
