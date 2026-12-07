@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         f-fullscreen-hotkey
 // @namespace    http://tampermonkey.net/
-// @version      3.2
+// @version      3.3
 // @description  지정된 사이트에서 F키로 브라우저 표준 전체화면
 // @author       JKAKK
 // @match        http://*/*
@@ -11,7 +11,6 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_setValue
 // @grant        GM_getValue
-// @noframes
 // @run-at       document-start
 // ==/UserScript==
 
@@ -21,6 +20,8 @@
 
     const STORAGE_KEY = 'allowed_domains';
     const DEFAULT_DOMAINS = ['holodex.net', 'chzzk.naver.com'];
+
+    const IS_DEBUG = true;
 
     let isProcessing = false;
 
@@ -37,6 +38,15 @@
 
     function checkCurDomain()
     {
+        // 유투브 임베드 일때 예외 처리
+        if (window.self !== window.top)
+        {
+            log("임베드 확인")
+            return location.hostname === 'www.youtube.com'
+                && location.pathname.startsWith('/embed/');
+        }
+
+        log("일반 도메인 확인")
         return ALLOW_DOMAINS.some(domain => CURRENT_HOST.includes(domain));
     }
 
@@ -115,6 +125,8 @@
      */
     function handleGlobalFKey(event)
     {
+        log(`F KEY HANDLER: ${event.type}, ${event.key}, ${location.href}`);
+
         if (checkInputElement(event.target))
             return;
 
@@ -122,6 +134,8 @@
         || event.key === 'F'
         || event.keyCode === 70)
         {
+            log("F KEY 차단 시도");
+
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
@@ -129,78 +143,113 @@
             if (event.type === 'keydown' && !isProcessing)
             {
                 isProcessing = true;
-                toggleStandardFullscreen();
+
+                if (window.self !== window.top)
+                {
+                    const PARENT_ORIGIN = window.location.ancestorOrigins?.[0];
+
+                    log(`[F KEY] 부모 Origin: ${PARENT_ORIGIN}`);
+
+                    if (PARENT_ORIGIN)
+                    {
+                        window.parent.postMessage(
+                            { type: 'GLOBAL_F_KEY' },
+                            PARENT_ORIGIN
+                        );
+
+                        log("[F KEY] 부모 페이지로 메시지 전송 완료");
+                    }
+                    else
+                        log("[F KEY] 부모 Origin 확인 실패");
+                }
+                else
+                {
+                    log("[F KEY] 부모 페이지에서 직접 감지");
+
+                    toggleStandardFullscreen();
+                }
 
                 setTimeout(() =>
                 {
                     isProcessing = false;
+                    log("[F KEY] 처리 잠금 해제");
                 }, 200);
             }
         }
     }
 
     /**
-     * 화살표 키 유튜브 포커스 처리
+     * #### 전용 디버그 로거
+     * @description [JKCFF] [타임스탬프] [호출함수명] \n 메시지 구성
+     * @param {string} msg - 메시지
+     * @returns {void} - 
      */
-    function focusActivePlayer(event)
+    function log(msg) 
     {
-        if (checkInputElement(event.target))
-            return;
-
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-        {
-            const IFRAMES = document.querySelectorAll('iframe');
-            IFRAMES.forEach(iframe =>
-            {
-                if (iframe.src && iframe.src.includes('youtube.com/embed'))
-                    iframe.contentWindow.focus();
-            });
-        }
+        if(IS_DEBUG === false)
+            return
+    
+        const now = new Date();
+        // `HH:MM:SS` 형식 추출
+        const timeStr = now.toTimeString().split(' ')[0]; 
+    
+         // log()를 직접 호출한 함수명 추출
+        const caller = new Error().stack
+            ?.split('\n')[2]
+            ?.trim()
+            ?.match(/at (.+?) \(/)?.[1] ?? `unknown`;
+    
+        console.log(`[JKCFF] [${timeStr}] [${caller}]\n${msg}`);
     }
 
-    function blockEventListener(type, listener, options)
-    {
-        if (type === 'keydown' || type === 'keyup' || type === 'keypress')
-        {
-            const wrappedListener = function(event)
-            {
-                if (!checkInputElement(event.target)
-                    && (event.key === 'f' || event.key === 'F' || event.keyCode === 70))
-                {
-                    handleGlobalFKey(event);
-                    return;
-                }
-
-                if (typeof listener === 'function')
-                    return listener.call(this, event);
-                else if (listener && typeof listener.handleEvent === 'function')
-                    return listener.handleEvent(event);
-            };
-
-            return ORIGINAL_ADD_EVENT_LISTENER.call(this, type, wrappedListener, options);
-        }
-
-        return ORIGINAL_ADD_EVENT_LISTENER.call(this, type, listener, options);
-    };
-
     // MARK: 실행 영역
+    // 사이트 추가/제거 옵션 추가
     if (document.readyState === 'loading')
         document.addEventListener('DOMContentLoaded', registerMenuCommands);
     else
         registerMenuCommands();
 
+    // 허용 사이트 체크
     if (!checkCurDomain())
         return;
 
-    /**
-     * ;FIXME 비작동
-     * https://gemini.google.com/app/0ddc629d686bbf9a?hl=ko
-     * 이벤트 수신기 차단 및 가로채기 (원천 봉쇄)
-     */
-    const ORIGINAL_ADD_EVENT_LISTENER = EventTarget.prototype.addEventListener;
-    EventTarget.prototype.addEventListener = blockEventListener;
-
+    // 이하 허용 사이트 기능들
     window.addEventListener('keydown', handleGlobalFKey, captureOptions);
-    window.addEventListener('keyup', handleGlobalFKey, captureOptions);
-    window.addEventListener('keydown', focusActivePlayer, captureOptions);
+
+    window.addEventListener('message', function(event)
+    {
+        // XXX 잡다한 데이터 수신되서 보기 힘듬
+        // log(`[MESSAGE] 수신: ${event.origin}`);
+        // log(`[MESSAGE] 데이터: ${JSON.stringify(event.data)}`);
+
+        if (event.origin !== 'https://www.youtube.com')
+        {
+            log(`[MESSAGE] 거부 - 허용되지 않은 출처: ${event.origin}`);
+            return;
+        }
+
+        if (event.data?.type === 'GLOBAL_F_KEY')
+        {
+            log("[MESSAGE] GLOBAL_F_KEY 수신 성공");
+
+            if (!isProcessing)
+            {
+                isProcessing = true;
+
+                log("[FULLSCREEN] 부모 페이지 전체화면 전환 시작");
+
+                toggleStandardFullscreen();
+
+                setTimeout(() =>
+                {
+                    isProcessing = false;
+                    log("[FULLSCREEN] 처리 잠금 해제");
+                }, 200);
+            }
+            else
+            {
+                log("[FULLSCREEN] 무시 - 이미 처리 중");
+            }
+        }
+    });
 })();
