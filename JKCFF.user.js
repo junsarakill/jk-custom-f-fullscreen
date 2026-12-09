@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         f-fullscreen-hotkey
 // @namespace    http://tampermonkey.net/
-// @version      3.3
+// @version      3.4
 // @description  지정된 사이트에서 F키로 브라우저 표준 전체화면
 // @author       JKAKK
 // @match        http://*/*
@@ -21,7 +21,7 @@
     const STORAGE_KEY = 'allowed_domains';
     const DEFAULT_DOMAINS = ['holodex.net', 'chzzk.naver.com'];
 
-    const IS_DEBUG = true;
+    const IS_DEBUG = false;
 
     let isProcessing = false;
 
@@ -36,12 +36,58 @@
         return GM_getValue(STORAGE_KEY, DEFAULT_DOMAINS);
     }
 
-    function checkCurDomain()
+    // 작동 혀용된 사이트 최초 실행 부분
+    function beginPlay()
+    {
+        window.addEventListener('keydown', handleGlobalFKey, captureOptions);
+
+        // 부모 페이지일때, 하위 임베드 에서 전체화면 요청 수신용
+        window.addEventListener('message', function(event)
+        {
+            // XXX 잡다한 데이터 수신되서 보기 힘듬
+            // log(`[MESSAGE] 수신: ${event.origin}`);
+            // log(`[MESSAGE] 데이터: ${JSON.stringify(event.data)}`);
+
+            if (event.origin !== 'https://www.youtube.com')
+            {
+                log(`[MESSAGE] 거부 - 허용되지 않은 출처: ${event.origin}`);
+                return;
+            }
+
+            if (event.data?.type === 'GLOBAL_F_KEY')
+            {
+                log("[MESSAGE] GLOBAL_F_KEY 수신 성공");
+
+                if (!isProcessing)
+                {
+                    isProcessing = true;
+
+                    log("[FULLSCREEN] 부모 페이지 전체화면 전환 시작");
+
+                    toggleStandardFullscreen();
+
+                    setTimeout(() =>
+                    {
+                        isProcessing = false;
+                        log("[FULLSCREEN] 처리 잠금 해제");
+                    }, 200);
+                }
+                else
+                    log("[FULLSCREEN] 무시 - 이미 처리 중");
+            }
+        });
+    }
+
+    /**
+     * #### 작동 허용된 사이트인지 확인
+     * @returns {void} - 
+     */
+    function checkAllowDomain()
     {
         // 유투브 임베드 일때 예외 처리
         if (window.self !== window.top)
         {
-            log("임베드 확인")
+            log("유투브 임베드 확인")
             return location.hostname === 'www.youtube.com'
                 && location.pathname.startsWith('/embed/');
         }
@@ -50,9 +96,13 @@
         return ALLOW_DOMAINS.some(domain => CURRENT_HOST.includes(domain));
     }
 
+    /**
+     * #### 허용 사이트 추가/제거 메뉴 생성
+     * @returns {void} - 
+     */
     function registerMenuCommands()
     {
-        const IS_ALLOW = checkCurDomain()
+        const IS_ALLOW = checkAllowDomain()
 
         if (IS_ALLOW)
         {
@@ -144,6 +194,7 @@
             {
                 isProcessing = true;
 
+                // 유투브 임베드일때, 부모 페이지에 전체화면 요청
                 if (window.self !== window.top)
                 {
                     const PARENT_ORIGIN = window.location.ancestorOrigins?.[0];
@@ -210,46 +261,8 @@
         registerMenuCommands();
 
     // 허용 사이트 체크
-    if (!checkCurDomain())
+    if (!checkAllowDomain())
         return;
 
-    // 이하 허용 사이트 기능들
-    window.addEventListener('keydown', handleGlobalFKey, captureOptions);
-
-    window.addEventListener('message', function(event)
-    {
-        // XXX 잡다한 데이터 수신되서 보기 힘듬
-        // log(`[MESSAGE] 수신: ${event.origin}`);
-        // log(`[MESSAGE] 데이터: ${JSON.stringify(event.data)}`);
-
-        if (event.origin !== 'https://www.youtube.com')
-        {
-            log(`[MESSAGE] 거부 - 허용되지 않은 출처: ${event.origin}`);
-            return;
-        }
-
-        if (event.data?.type === 'GLOBAL_F_KEY')
-        {
-            log("[MESSAGE] GLOBAL_F_KEY 수신 성공");
-
-            if (!isProcessing)
-            {
-                isProcessing = true;
-
-                log("[FULLSCREEN] 부모 페이지 전체화면 전환 시작");
-
-                toggleStandardFullscreen();
-
-                setTimeout(() =>
-                {
-                    isProcessing = false;
-                    log("[FULLSCREEN] 처리 잠금 해제");
-                }, 200);
-            }
-            else
-            {
-                log("[FULLSCREEN] 무시 - 이미 처리 중");
-            }
-        }
-    });
+    beginPlay();
 })();
